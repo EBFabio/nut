@@ -1923,9 +1923,6 @@ static int	ebkpro_command(const char *cmd, size_t cmdlen, char *buf, size_t bufl
 
 	upsdebugx(4, "EBKPRO: selector=0x%02x length=0x%02x", index, length);
 
-	if (hunnox_protocol(index) != 0)
-		return 0;
-
 	/* The string descriptor responses use UTF-16LE and a fixed language ID.
 	 * The explicit langid_fix=0x0409 is required by this transport.
 	 * On tested hardware the completion for write commands may have no ACK.
