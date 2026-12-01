@@ -1838,6 +1838,131 @@ static int	hunnox_command(const char *cmd, size_t cmdlen, char *buf, size_t bufl
 	return ret;
 }
 
+
+/* EB Elettronica EBKPRO 1-3K / MEC0003 MegaUSB transport.
+ * This is intentionally separate from Hunnox: MEC0003 uses different
+ * USB string selectors, request lengths and command completion semantics.
+ * Explicit subdriver=ebkpro is required (0001:0000 is not a unique VID:PID).
+ */
+static int	ebkpro_command(const char *cmd, size_t cmdlen, char *buf, size_t buflen)
+{
+	const struct {
+		const char *cmd;
+		int index;
+		int length;
+		int completion_only;
+	} commands[] = {
+		{ "Q1\r", 0x03, 0x66, 0 },
+		{ "I\r",  0x0c, 0x66, 0 },
+		{ "F\r",  0x0d, 0x66, 0 },
+		{ "BL\r", 0xf3, 0x66, 0 },
+		{ "T\r",  0x04, 0x66, 1 },
+		{ "TL\r", 0x05, 0x66, 1 },
+		{ "CT\r", 0x0b, 0x66, 1 },
+		{ "Q\r",  0x07, 0x66, 1 },
+		{ NULL, 0, 0, 0 }
+	};
+	int index = 0, length = 0, completion_only = 0, ret;
+	size_t i;
+	double n = -1;
+	int m = -1;
+
+	if (buflen > INT_MAX)
+		buflen = INT_MAX - 1;
+	if (buflen < 102) {
+		upsdebugx(1, "EBKPRO: USB receive buffer too small");
+		return -1;
+	}
+
+	for (i = 0; commands[i].cmd; i++) {
+		if (strlen(commands[i].cmd) == cmdlen &&
+		    !memcmp(cmd, commands[i].cmd, cmdlen)) {
+			index = commands[i].index;
+			length = commands[i].length;
+			completion_only = commands[i].completion_only;
+			break;
+		}
+	}
+
+	if (!index) {
+		/* NUT's timer is in seconds; Qx converts it to T<minutes>. */
+		if (sscanf(cmd, "T%d\r", &m) == 1 && m >= 1 && m <= 99) {
+			index = 0x06;
+			length = 0x64 + m;
+			completion_only = 1;
+		} else if (sscanf(cmd, "S%lfR%d\r", &n, &m) == 2 &&
+		           fabs(n - 1.0) < 0.001 && (m == 1 || m == 2)) {
+			/* Tested restart profile, not independently encoded m. */
+			index = 0x10;
+			length = 0x04;
+			completion_only = 1;
+		} else if (sscanf(cmd, "S%lfR%d\r", &n, &m) == 2 &&
+		           fabs(n - 1.0) < 0.001 && m == 0) {
+			index = 0x58;
+			length = 0x66;
+			completion_only = 1;
+		} else if (sscanf(cmd, "S%lf\r", &n) == 1 &&
+		           fabs(n - 1.0) < 0.001) {
+			index = 0x58;
+			length = 0x66;
+			completion_only = 1;
+		} else {
+			/* Do not send unvalidated shutdown or cancel profiles. */
+			upsdebugx(2, "EBKPRO: unsupported command: %.*s",
+				(int)strcspn(cmd, "\r"), cmd);
+			return snprintf(buf, buflen, "%.*s", (int)cmdlen, cmd);
+		}
+	}
+
+	upsdebugx(4, "EBKPRO: selector=0x%02x length=0x%02x", index, length);
+
+	if (hunnox_protocol(index) != 0)
+		return 0;
+
+	/* The string descriptor responses use UTF-16LE and a fixed language ID.
+	 * The explicit langid_fix=0x0409 is required by this transport.
+	 * On tested hardware the completion for write commands may have no ACK.
+	 */
+	if (langid_fix != 0x0409) {
+		upsdebugx(1, "EBKPRO: configure langid_fix=0x0409");
+		return -1;
+	}
+
+	ret = usb_get_string(udev, index, langid_fix,
+		(usb_ctrl_charbuf)buf, length);
+	if (ret < 0) {
+		upsdebugx(2, "EBKPRO: transfer error: %s", nut_usb_strerror(ret));
+		return ret;
+	}
+
+	if (completion_only) {
+		/* No ASCII acknowledgement is expected. Do not retry the write,
+		 * even if its physical outcome cannot be read back immediately.
+		 */
+		upsdebugx(3, "EBKPRO: command transfer completed, result=%d", ret);
+		memset(buf, 0, buflen);
+		return 0;
+	}
+
+	if (ret == 0)
+		return 0;
+
+	if (ret != (unsigned char)buf[0] || ret < 2) {
+		upsdebugx(1, "EBKPRO: invalid string descriptor length");
+		return 0;
+	}
+	{
+		size_t di = 0, si;
+		size_t size = (unsigned char)buf[0];
+		for (si = 2; si + 1 < size && di + 1 < buflen; si += 2)
+			buf[di++] = buf[si + 1] ? '?' : buf[si];
+		buf[di] = '\0';
+		ret = (int)di;
+	}
+	upsdebugx(3, "EBKPRO read: %.*s", (int)strcspn(buf, "\r"), buf);
+	return ret;
+}
+
 /* Fuji communication subdriver */
 static int	fuji_command(const char *cmd, size_t cmdlen, char *buf, size_t buflen)
 {
@@ -3669,6 +3794,7 @@ void	upsdrv_shutdown(void)
 			{ "krauler", &krauler_command },
 			{ "fabula", &fabula_command },
 			{ "hunnox", &hunnox_command },
+			{ "ebkpro", &ebkpro_command },
 			{ "fuji", &fuji_command },
 			{ "sgs", &sgs_command },
 			{ "snr", &snr_command },
