@@ -1914,6 +1914,13 @@ static int	ebkpro_command(const char *cmd, size_t cmdlen, char *buf, size_t bufl
 		}
 	}
 
+	/* Timed requests can exceed the generic Qx buffer: reject safely. */
+	if (length > (int)buflen) {
+		upsdebugx(1, "EBKPRO: USB request length %d exceeds buffer %" PRIuSIZE,
+			length, buflen);
+		return -1;
+	}
+
 	upsdebugx(4, "EBKPRO: selector=0x%02x length=0x%02x", index, length);
 
 	if (hunnox_protocol(index) != 0)
