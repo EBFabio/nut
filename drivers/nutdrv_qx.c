@@ -1885,7 +1885,12 @@ static int	ebkpro_command(const char *cmd, size_t cmdlen, char *buf, size_t bufl
 		}
 	}
 
-	if (!index && cmdlen > 0 && cmd[cmdlen - 1] == '\r') {
+	if (!index && (cmdlen == 0 || cmd[cmdlen - 1] != '\r')) {
+		upsdebugx(2, "EBKPRO: rejecting unterminated command");
+		return snprintf(buf, buflen, "%.*s", (int)cmdlen, cmd);
+	}
+
+	if (!index) {
 		/* Match the complete command including the trailing CR.  Partial
 		 * sscanf matches must never turn malformed input into power actions.
 		 */
