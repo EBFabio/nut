@@ -128,12 +128,12 @@ static item_t ebkpro_qx2nut[] = {
 	{ NULL, 0, NULL, NULL, "", 0, 0, "", 0, 0, NULL, 0, NULL, NULL, NULL }
 };
 
-/* Retry optional static information after the device settles.
+/* Retry missing F ratings after the device settles.
  * Times are elapsed seconds after the first update: 5, 10, 20, 60.
- * F and I stop independently once their fields are available.
+ * Stop once all F fields are available. I is read only at startup.
  * No operational commands are sent by this recovery path.
  */
-void ebkpro_retry_optional_info(time_t now)
+void ebkpro_retry_ratings(time_t now)
 {
 	static const unsigned int retry_seconds[] = { 5, 10, 20, 60 };
 	static time_t start_time = 0;
@@ -144,7 +144,7 @@ void ebkpro_retry_optional_info(time_t now)
 	};
 	size_t i;
 	item_t *item;
-	int need_f = 0, need_i = 0;
+	int need_f = 0;
 
 	if (start_time == 0) {
 		start_time = now;
@@ -154,15 +154,16 @@ void ebkpro_retry_optional_info(time_t now)
 	 || now < start_time
 	 || difftime(now, start_time) < retry_seconds[next_retry])
 		return;
-	next_retry++;
-
 	for (i = 0; i < sizeof(rating_names) / sizeof(rating_names[0]); ++i) {
 		if (!dstate_getinfo(rating_names[i])) {
 			need_f = 1;
 			break;
 		}
 	}
-	need_i = !dstate_getinfo("ups.firmware");
+
+	if (!need_f)
+		return;
+	next_retry++;
 
 	if (need_f) {
 		/* Use the normal item processing and positive-value validation.
@@ -179,16 +180,7 @@ void ebkpro_retry_optional_info(time_t now)
 			}
 		}
 	}
-	if (need_i) {
-		item = find_nut_info("ups.firmware", 0, 0);
-		if (item && qx_process(item, NULL) == 0)
-			ups_infoval_set(item);
-		if (item) {
-			memset(item->answer, 0, sizeof(item->answer));
-			memset(item->value, 0, sizeof(item->value));
-		}
-	}
-	upsdebugx(2, "EBKPRO: optional F/I retry at %u seconds", retry_seconds[next_retry - 1]);
+	upsdebugx(2, "EBKPRO: F retry at %u seconds", retry_seconds[next_retry - 1]);
 }
 
 /* Never probe arbitrary Q1 devices as EBKPRO, especially via serial:
