@@ -1867,6 +1867,7 @@ static int	ebkpro_command(const char *cmd, size_t cmdlen, char *buf, size_t bufl
 	double n = -1;
 	int m = -1;
 	int parsed = 0;
+	char cmd_response[256];
 
 	if (buflen > INT_MAX)
 		buflen = INT_MAX - 1;
@@ -1932,10 +1933,11 @@ static int	ebkpro_command(const char *cmd, size_t cmdlen, char *buf, size_t bufl
 		}
 	}
 
-	/* Timed requests can exceed the generic Qx buffer: reject safely. */
-	if (length > (int)buflen) {
-		upsdebugx(1, "EBKPRO: USB request length %d exceeds buffer %" PRIuSIZE,
-			length, buflen);
+	/* Timed test requests use wLength=0x64+n, up to 199 bytes.
+	 * That is a USB transfer size, not the Qx response buffer size.
+	 */
+	if (length > (completion_only ? (int)sizeof(cmd_response) : (int)buflen)) {
+		upsdebugx(1, "EBKPRO: unsupported USB request length %d", length);
 		return -1;
 	}
 
@@ -1951,7 +1953,7 @@ static int	ebkpro_command(const char *cmd, size_t cmdlen, char *buf, size_t bufl
 	}
 
 	ret = usb_get_string(udev, index, langid_fix,
-		(usb_ctrl_charbuf)buf, length);
+		(usb_ctrl_charbuf)(completion_only ? cmd_response : buf), length);
 	if (ret < 0) {
 		upsdebugx(2, "EBKPRO: transfer error: %s", nut_usb_strerror(ret));
 		return ret;
