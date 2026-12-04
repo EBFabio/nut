@@ -3984,6 +3984,10 @@ void	upsdrv_updateinfo(void)
 
 	time(&now);
 
+	/* Only EBKPRO retries missing F nominal ratings at 5/10/20/60s. */
+	if (subdriver == &ebkpro_subdriver)
+		ebkpro_retry_ratings(now);
+
 	/* Clear status buffer before beginning */
 	status_init();
 	buzzmode_init();
