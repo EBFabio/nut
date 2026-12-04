@@ -128,6 +128,69 @@ static item_t ebkpro_qx2nut[] = {
 	{ NULL, 0, NULL, NULL, "", 0, 0, "", 0, 0, NULL, 0, NULL, NULL, NULL }
 };
 
+/* Retry optional static information after the device settles.
+ * Times are elapsed seconds after the first update: 5, 10, 20, 60.
+ * F and I stop independently once their fields are available.
+ * No operational commands are sent by this recovery path.
+ */
+void ebkpro_retry_optional_info(time_t now)
+{
+	static const unsigned int retry_seconds[] = { 5, 10, 20, 60 };
+	static time_t start_time = 0;
+	static size_t next_retry = 0;
+	static const char * const rating_names[] = {
+		"input.voltage.nominal", "input.current.nominal",
+		"battery.voltage.nominal", "input.frequency.nominal"
+	};
+	size_t i;
+	item_t *item;
+	int need_f = 0, need_i = 0;
+
+	if (start_time == 0) {
+		start_time = now;
+		return;
+	}
+	if (next_retry >= sizeof(retry_seconds) / sizeof(retry_seconds[0])
+	 || now < start_time
+	 || difftime(now, start_time) < retry_seconds[next_retry])
+		return;
+	next_retry++;
+
+	for (i = 0; i < sizeof(rating_names) / sizeof(rating_names[0]); ++i) {
+		if (!dstate_getinfo(rating_names[i])) {
+			need_f = 1;
+			break;
+		}
+	}
+	need_i = !dstate_getinfo("ups.firmware");
+
+	if (need_f) {
+		/* Use the normal item processing and positive-value validation.
+		 * Individual fields are only published if valid. */
+		for (i = 0; i < sizeof(rating_names) / sizeof(rating_names[0]); ++i) {
+			if (dstate_getinfo(rating_names[i]))
+				continue;
+			item = find_nut_info(rating_names[i], 0, 0);
+			if (item && qx_process(item, NULL) == 0)
+				ups_infoval_set(item);
+			if (item) {
+				memset(item->answer, 0, sizeof(item->answer));
+				memset(item->value, 0, sizeof(item->value));
+			}
+		}
+	}
+	if (need_i) {
+		item = find_nut_info("ups.firmware", 0, 0);
+		if (item && qx_process(item, NULL) == 0)
+			ups_infoval_set(item);
+		if (item) {
+			memset(item->answer, 0, sizeof(item->answer));
+			memset(item->value, 0, sizeof(item->value));
+		}
+	}
+	upsdebugx(2, "EBKPRO: optional F/I retry at %u seconds", retry_seconds[next_retry - 1]);
+}
+
 /* Never probe arbitrary Q1 devices as EBKPRO, especially via serial:
  * the shared VID:PID is not sufficient and MegaUSB needs explicit selection.
  */
