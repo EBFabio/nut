@@ -2,6 +2,7 @@
  * Deliberately separate from generic Q1 and Megatec protocols.
  * Hardware-validated MegaUSB command profiles only.
  */
+#include <math.h>
 #include "main.h"
 #include "nutdrv_qx.h"
 #include "nutdrv_qx_blazer-common.h"
