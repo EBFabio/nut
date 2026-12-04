@@ -80,6 +80,7 @@
 #include "nutdrv_qx_mustek.h"
 #include "nutdrv_qx_omron.h"
 #include "nutdrv_qx_q1.h"
+#include "nutdrv_qx_ebkpro.h"
 #include "nutdrv_qx_q2.h"
 #include "nutdrv_qx_q6.h"
 #include "nutdrv_qx_voltronic.h"
@@ -108,6 +109,7 @@ static subdriver_t	*subdriver_list[] = {
 	&zinto_subdriver,
 	&masterguard_subdriver,
 	&hunnox_subdriver,
+	&ebkpro_subdriver,
 	&ablerex_subdriver,
 	&santak_subdriver,
 	&innovart31_subdriver,
@@ -4829,6 +4831,21 @@ static int	subdriver_matcher(void)
 {
 	const char	*protocol = getval("protocol");
 	int		i;
+
+#ifdef QX_USB
+#ifndef TESTING
+	/* The MegaUSB transport must use its dedicated Qx mapping.  Existing
+	 * installations often specify protocol=q1; preserve that configuration
+	 * when subdriver=ebkpro was explicitly selected.
+	 */
+	if (getval("subdriver") &&
+	    !strcasecmp(getval("subdriver"), "ebkpro") &&
+	    (!protocol || !strcasecmp(protocol, "q1"))) {
+		protocol = "ebkpro";
+		upsdebugx(2, "EBKPRO: selecting dedicated Qx mapping");
+	}
+#endif
+#endif
 
 	upsdebugx(2, "%s...", __func__);
 
