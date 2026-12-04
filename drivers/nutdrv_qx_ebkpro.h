@@ -3,4 +3,5 @@
 #define NUTDRV_QX_EBKPRO_H
 #include "nutdrv_qx.h"
 extern subdriver_t ebkpro_subdriver;
+void ebkpro_retry_optional_info(time_t now);
 #endif
