@@ -1866,6 +1866,7 @@ static int	ebkpro_command(const char *cmd, size_t cmdlen, char *buf, size_t bufl
 	size_t i;
 	double n = -1;
 	int m = -1;
+	int parsed = 0;
 
 	if (buflen > INT_MAX)
 		buflen = INT_MAX - 1;
@@ -1885,31 +1886,43 @@ static int	ebkpro_command(const char *cmd, size_t cmdlen, char *buf, size_t bufl
 	}
 
 	if (!index) {
-		/* NUT's timer is in seconds; Qx converts it to T<minutes>. */
-		if (sscanf(cmd, "T%d\r", &m) == 1 && m >= 1 && m <= 99) {
+		/* Match the complete command including the trailing CR.  Partial
+		 * sscanf matches must never turn malformed input into power actions.
+		 */
+		if (sscanf(cmd, "T%d\\r%n", &m, &parsed) == 1 &&
+		    parsed == (int)cmdlen && m >= 1 && m <= 99) {
 			index = 0x06;
 			length = 0x64 + m;
 			completion_only = 1;
-		} else if (sscanf(cmd, "S%lfR%d\r", &n, &m) == 2 &&
-		           fabs(n - 1.0) < 0.001 && (m == 1 || m == 2)) {
-			/* Tested restart profile, not independently encoded m. */
-			index = 0x10;
-			length = 0x04;
-			completion_only = 1;
-		} else if (sscanf(cmd, "S%lfR%d\r", &n, &m) == 2 &&
-		           fabs(n - 1.0) < 0.001 && m == 0) {
-			index = 0x58;
-			length = 0x66;
-			completion_only = 1;
-		} else if (sscanf(cmd, "S%lf\r", &n) == 1 &&
-		           fabs(n - 1.0) < 0.001) {
-			index = 0x58;
-			length = 0x66;
-			completion_only = 1;
 		} else {
-			/* Do not send unvalidated shutdown or cancel profiles. */
+			parsed = 0;
+			if (sscanf(cmd, "S%lfR%d\\r%n", &n, &m, &parsed) == 2 &&
+			    parsed == (int)cmdlen && fabs(n - 1.0) < 0.001 &&
+			    (m == 1 || m == 2)) {
+				/* Validated S01R0001 and S01R0002 profiles. */
+				index = 0x10;
+				length = 0x04;
+				completion_only = 1;
+			} else if (parsed == (int)cmdlen && m == 0 &&
+			           fabs(n - 1.0) < 0.001) {
+				/* Validated S01R0000 profile. */
+				index = 0x58;
+				length = 0x66;
+				completion_only = 1;
+			} else {
+				parsed = 0;
+				if (sscanf(cmd, "S%lf\\r%n", &n, &parsed) == 1 &&
+				    parsed == (int)cmdlen && fabs(n - 1.0) < 0.001) {
+					index = 0x58;
+					length = 0x66;
+					completion_only = 1;
+				}
+			}
+		}
+		if (!index) {
+			/* Do not transfer unvalidated command profiles. */
 			upsdebugx(2, "EBKPRO: unsupported command: %.*s",
-				(int)strcspn(cmd, "\r"), cmd);
+				(int)strcspn(cmd, "\\r"), cmd);
 			return snprintf(buf, buflen, "%.*s", (int)cmdlen, cmd);
 		}
 	}
