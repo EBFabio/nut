@@ -42,6 +42,27 @@ static int ebkpro_battery_voltage(item_t *item, char *value, const size_t valuel
 	return 0;
 }
 
+/* F is optional on some MEC0003 firmware versions.  Reject empty or
+ * all-zero rated values instead of publishing non-existent nominal data.
+ * This only changes reporting, never the USB request or the UPS state.
+ */
+static int ebkpro_positive_rating(item_t *item, char *value, const size_t valuelen)
+{
+	const char *p = item->value;
+	char *end;
+	double rating;
+
+	rating = strtod(p, &end);
+	if (end == p || rating <= 0.0 || !isfinite(rating))
+		return -1;
+	while (*end == ' ' || *end == '\t')
+		end++;
+	if (*end != '\0')
+		return -1;
+	snprintf(value, valuelen, "%s", item->value);
+	return 0;
+}
+
 static item_t ebkpro_qx2nut[] = {
 	/*
 	 * > [F\r]
@@ -50,10 +71,10 @@ static item_t ebkpro_qx2nut[] = {
 	 *    0         1         2
 	 */
 
-	{ "input.voltage.nominal",	0,	NULL,	"F\r",	"",	22,	'#',	"",	1,	5,	"%.0f",	QX_FLAG_STATIC,	NULL,	NULL,	NULL },
-	{ "input.current.nominal",	0,	NULL,	"F\r",	"",	22,	'#',	"",	7,	9,	"%.1f",	QX_FLAG_STATIC,	NULL,	NULL,	NULL },
-	{ "battery.voltage.nominal",	0,	NULL,	"F\r",	"",	22,	'#',	"",	11,	15,	"%.1f",	QX_FLAG_STATIC,	NULL,	NULL,	NULL },
-	{ "input.frequency.nominal",	0,	NULL,	"F\r",	"",	22,	'#',	"",	17,	20,	"%.0f",	QX_FLAG_STATIC,	NULL,	NULL,	NULL },
+	{ "input.voltage.nominal",	0,	NULL,	"F\r",	"",	22,	'#',	"",	1,	5,	"%.0f",	QX_FLAG_STATIC,	NULL,	NULL,	ebkpro_positive_rating },
+	{ "input.current.nominal",	0,	NULL,	"F\r",	"",	22,	'#',	"",	7,	9,	"%.1f",	QX_FLAG_STATIC,	NULL,	NULL,	ebkpro_positive_rating },
+	{ "battery.voltage.nominal",	0,	NULL,	"F\r",	"",	22,	'#',	"",	11,	15,	"%.1f",	QX_FLAG_STATIC,	NULL,	NULL,	ebkpro_positive_rating },
+	{ "input.frequency.nominal",	0,	NULL,	"F\r",	"",	22,	'#',	"",	17,	20,	"%.0f",	QX_FLAG_STATIC,	NULL,	NULL,	ebkpro_positive_rating },
 
 	/* I is a fixed-width identifier on this family.  Several fields
 	 * may be empty; expose only the firmware suffix, when populated.
