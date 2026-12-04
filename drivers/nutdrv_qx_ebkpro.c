@@ -194,9 +194,56 @@ static int ebkpro_claim(void)
 	return blazer_claim_light();
 }
 
+/* The MEC0003 can initially return syntactically valid but empty
+ * USB string descriptors (Q1 zeroes, F zeroes, BL000, blank I).
+ * Warm up using the observed NETCARD read-only sequence before NUT
+ * snapshots static F/I fields. No data are published during warmup.
+ * On failure normal init and the bounded F retries remain available.
+ */
+static void ebkpro_warmup(void)
+{
+	item_t *id = find_nut_info("ups.firmware", 0, 0);
+	item_t *status = find_nut_info("input.voltage", 0, 0);
+	item_t *rated = find_nut_info("battery.voltage.nominal", 0, 0);
+	item_t *charge = find_nut_info("battery.charge", 0, 0);
+	item_t *sequence[] = { id, status, id, rated, charge };
+	unsigned int cycle;
+	size_t j;
+	int valid_f = 0;
+
+	if (testvar("norating"))
+		return;
+
+	/* Initial identification query, as performed by the NETCARD. */
+	for (cycle = 0; cycle < 4; ++cycle) {
+		for (j = 0; j < sizeof(sequence) / sizeof(sequence[0]); ++j) {
+			item_t *item = sequence[j];
+			int rc = -1;
+			if (item && !(item->qxflags & QX_FLAG_SKIP)
+			    && !(testvar("novendor") && item == id)) {
+				rc = qx_process(item, NULL);
+				if (item == rated && rc == 0 &&
+				    ups_infoval_check(item) == 1)
+					valid_f = 1;
+				memset(item->answer, 0, sizeof(item->answer));
+				memset(item->value, 0, sizeof(item->value));
+			}
+			/* Respect the 500ms inter-query spacing observed in NETCARD. */
+			usleep(500000);
+		}
+		if (valid_f) {
+			upsdebugx(1, "EBKPRO: F rated data available after warmup cycle %u",
+				cycle + 1);
+			return;
+		}
+	}
+	upsdebugx(1, "EBKPRO: F not ready after warmup; normal bounded retries remain enabled");
+}
+
 static void ebkpro_initups(void)
 {
 	blazer_initups(ebkpro_qx2nut);
+	ebkpro_warmup();
 }
 
 subdriver_t ebkpro_subdriver = {
