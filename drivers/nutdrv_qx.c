@@ -1885,18 +1885,18 @@ static int	ebkpro_command(const char *cmd, size_t cmdlen, char *buf, size_t bufl
 		}
 	}
 
-	if (!index) {
+	if (!index && cmdlen > 0 && cmd[cmdlen - 1] == '\r') {
 		/* Match the complete command including the trailing CR.  Partial
 		 * sscanf matches must never turn malformed input into power actions.
 		 */
-		if (sscanf(cmd, "T%d\\r%n", &m, &parsed) == 1 &&
+		if (sscanf(cmd, "T%d\r%n", &m, &parsed) == 1 &&
 		    parsed == (int)cmdlen && m >= 1 && m <= 99) {
 			index = 0x06;
 			length = 0x64 + m;
 			completion_only = 1;
 		} else {
 			parsed = 0;
-			if (sscanf(cmd, "S%lfR%d\\r%n", &n, &m, &parsed) == 2 &&
+			if (sscanf(cmd, "S%lfR%d\r%n", &n, &m, &parsed) == 2 &&
 			    parsed == (int)cmdlen && fabs(n - 1.0) < 0.001 &&
 			    (m == 1 || m == 2)) {
 				/* Validated S01R0001 and S01R0002 profiles. */
@@ -1911,7 +1911,7 @@ static int	ebkpro_command(const char *cmd, size_t cmdlen, char *buf, size_t bufl
 				completion_only = 1;
 			} else {
 				parsed = 0;
-				if (sscanf(cmd, "S%lf\\r%n", &n, &parsed) == 1 &&
+				if (sscanf(cmd, "S%lf\r%n", &n, &parsed) == 1 &&
 				    parsed == (int)cmdlen && fabs(n - 1.0) < 0.001) {
 					index = 0x58;
 					length = 0x66;
@@ -1922,7 +1922,7 @@ static int	ebkpro_command(const char *cmd, size_t cmdlen, char *buf, size_t bufl
 		if (!index) {
 			/* Do not transfer unvalidated command profiles. */
 			upsdebugx(2, "EBKPRO: unsupported command: %.*s",
-				(int)strcspn(cmd, "\\r"), cmd);
+				(int)strcspn(cmd, "\r"), cmd);
 			return snprintf(buf, buflen, "%.*s", (int)cmdlen, cmd);
 		}
 	}
