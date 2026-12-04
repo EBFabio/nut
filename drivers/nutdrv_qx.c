@@ -1957,14 +1957,11 @@ static int	ebkpro_command(const char *cmd, size_t cmdlen, char *buf, size_t bufl
 		return ret;
 	}
 
-	/* A zero-byte transfer does not prove command completion.  In
-	 * particular, do not report an unconfirmed power action as successful.
+	/* Preserve the hardware-validated V4 completion-only semantics:
+	 * some MegaUSB power commands complete without response payload.
+	 * A negative USB result above is a transfer failure; zero alone is
+	 * not evidence that the physical command was rejected.
 	 */
-	if (ret == 0) {
-		upsdebugx(2, "EBKPRO: empty USB control response");
-		return -1;
-	}
-
 	if (completion_only) {
 		/* The actual USB transfer completed.  MegaUSB need not return an
 		 * ASCII ACK for operational commands.  Never retry power actions
@@ -1973,6 +1970,11 @@ static int	ebkpro_command(const char *cmd, size_t cmdlen, char *buf, size_t bufl
 		upsdebugx(3, "EBKPRO: command transfer completed, result=%d", ret);
 		memset(buf, 0, buflen);
 		return 0;
+	}
+
+	if (ret == 0) {
+		upsdebugx(2, "EBKPRO: empty telemetry response");
+		return -1;
 	}
 
 	if (ret < 2 || ret != (unsigned char)buf[0] ||
