@@ -59,7 +59,7 @@ static item_t ebkpro_qx2nut[] = {
 	 * may be empty; expose only the firmware suffix, when populated.
 	 * Do not fabricate manufacturer, model, serial or runtime data.
 	 */
-	{ "ups.firmware", 0, NULL, "I\r", "", 0, '#', "", 28, 0,
+	{ "ups.firmware", 0, NULL, "I\r", "", 0, '#', "", 1, 0,
 	  "%s", QX_FLAG_STATIC | QX_FLAG_TRIM, NULL, NULL, NULL },
 
 	/*
@@ -106,6 +106,17 @@ static item_t ebkpro_qx2nut[] = {
 	{ NULL, 0, NULL, NULL, "", 0, 0, "", 0, 0, NULL, 0, NULL, NULL, NULL }
 };
 
+/* Never probe arbitrary Q1 devices as EBKPRO, especially via serial:
+ * the shared VID:PID is not sufficient and MegaUSB needs explicit selection.
+ */
+static int ebkpro_claim(void)
+{
+	const char *selected = getval("subdriver");
+	if (!selected || strcasecmp(selected, "ebkpro"))
+		return 0;
+	return blazer_claim_light();
+}
+
 static void ebkpro_initups(void)
 {
 	blazer_initups(ebkpro_qx2nut);
@@ -113,7 +124,7 @@ static void ebkpro_initups(void)
 
 subdriver_t ebkpro_subdriver = {
 	EBKPRO_VERSION,
-	blazer_claim_light,
+	ebkpro_claim,
 	ebkpro_qx2nut,
 	ebkpro_initups,
 	NULL,
