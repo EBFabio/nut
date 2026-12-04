@@ -1957,21 +1957,28 @@ static int	ebkpro_command(const char *cmd, size_t cmdlen, char *buf, size_t bufl
 		return ret;
 	}
 
+	/* A zero-byte transfer does not prove command completion.  In
+	 * particular, do not report an unconfirmed power action as successful.
+	 */
+	if (ret == 0) {
+		upsdebugx(2, "EBKPRO: empty USB control response");
+		return -1;
+	}
+
 	if (completion_only) {
-		/* No ASCII acknowledgement is expected. Do not retry the write,
-		 * even if its physical outcome cannot be read back immediately.
+		/* The actual USB transfer completed.  MegaUSB need not return an
+		 * ASCII ACK for operational commands.  Never retry power actions
+		 * automatically after an ambiguous result.
 		 */
 		upsdebugx(3, "EBKPRO: command transfer completed, result=%d", ret);
 		memset(buf, 0, buflen);
 		return 0;
 	}
 
-	if (ret == 0)
-		return 0;
-
-	if (ret != (unsigned char)buf[0] || ret < 2) {
-		upsdebugx(1, "EBKPRO: invalid string descriptor length");
-		return 0;
+	if (ret < 2 || ret != (unsigned char)buf[0] ||
+	    (unsigned char)buf[1] != 0x03 || (ret & 1)) {
+		upsdebugx(1, "EBKPRO: invalid USB string descriptor");
+		return -1;
 	}
 	{
 		size_t di = 0, si;
